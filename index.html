@@ -70,6 +70,7 @@
     }
 
     const PARENTS_LIST = ["Thierry", "Loïc", "Greg", "Manue", "JP"];
+    const DEFAULT_BULKY_CATEGORIES = ["Meuble", "Électroménager"];
 
     const CATEGORIES = [
       "Meuble", 
@@ -172,6 +173,14 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
+    function isItemBulky(item) {
+      if (!item) return false;
+      if (typeof item.bulky === "boolean") {
+        return item.bulky;
+      }
+      return DEFAULT_BULKY_CATEGORIES.includes(item.category);
+    }
+
     function isItemFirstChoiceByAnyParent(item) {
       if (!item || !Array.isArray(item.interests)) return false;
       return item.interests.some(member => PARENTS_LIST.includes(member));
@@ -183,13 +192,8 @@
       // Les parents voient toujours l'intégralité du catalogue
       if (isParent(user)) return true;
 
-      // Lorsque le mode "Petits-enfants" est ON (ou par défaut pour les petits-enfants),
-      // seuls les objets non retenus en 1er choix par un parent et non réservés Fratrie sont visibles.
-      // Les objets sélectionnés uniquement en "Moi, si personne n'en veut" restent visibles.
-      if (petitsEnfantsOnly) {
-        return !item.reservedFratrie && !isItemFirstChoiceByAnyParent(item);
-      }
-
+      // Les petits-enfants ne voient que les objets non retenus en 1er choix par un parent
+      // et non réservés Fratrie. Les objets sélectionnés uniquement en "Moi, si personne n'en veut" restent visibles.
       return !item.reservedFratrie && !isItemFirstChoiceByAnyParent(item);
     }
 
@@ -230,6 +234,7 @@
             availableLater: false,
             reservedFratrie: false,
             deleted: false,
+            bulky: null,
             isCustom: false,
             interests: [],
             ifNobodyInterests: [],
@@ -283,6 +288,7 @@
             item.availableLater = data[item.id].availableLater || false;
             item.reservedFratrie = data[item.id].reservedFratrie || false;
             item.deleted = data[item.id].deleted || false;
+            item.bulky = (typeof data[item.id].bulky === "boolean") ? data[item.id].bulky : null;
             item.comments = (data[item.id].comments || []).map(c => ({
               ...c,
               author: normalizeMemberName(c.author)
@@ -309,6 +315,7 @@
           }));
 
           const validCategory = CATEGORIES.includes(cData.category) ? cData.category : 'Divers';
+          const bulkyVal = (typeof cData.bulky === "boolean") ? cData.bulky : null;
 
           if (!existing) {
             items.push({
@@ -320,6 +327,7 @@
               availableLater: !!cData.availableLater,
               reservedFratrie: !!cData.reservedFratrie,
               deleted: !!cData.deleted,
+              bulky: bulkyVal,
               isCustom: true,
               interests: normalizeMemberArray(cData.interests),
               ifNobodyInterests: normalizeMemberArray(cData.ifNobodyInterests),
@@ -333,6 +341,7 @@
             existing.availableLater = !!cData.availableLater;
             existing.reservedFratrie = !!cData.reservedFratrie;
             existing.deleted = !!cData.deleted;
+            existing.bulky = bulkyVal;
             existing.comments = normalizedComments;
           }
         });
@@ -354,6 +363,9 @@
         isCustom: !!item.isCustom,
         imageFileName: item.imageFileName || ''
       };
+      if (typeof item.bulky === "boolean") {
+        payload.bulky = item.bulky;
+      }
       db.ref('inventory/' + item.id).set(payload);
     }
 
@@ -366,6 +378,15 @@
       }).catch((err) => {
         console.error("Erreur sauvegarde mode Petits-enfants :", err);
       });
+    }
+
+    function toggleBulky(id) {
+      if (currentUser !== "Thierry") return;
+      const item = items.find(i => i.id === id);
+      if (item) {
+        item.bulky = !isItemBulky(item);
+        saveItemState(item);
+      }
     }
 
     function createCustomItem(name, category, imageFileName) {
@@ -388,6 +409,7 @@
         availableLater: false,
         reservedFratrie: false,
         deleted: false,
+        bulky: null,
         isCustom: true,
         imageFileName: cleanFileName,
         interests: [],
@@ -620,6 +642,7 @@
           "Vignette", 
           "Nom de l'objet", 
           "Catégorie", 
+          "Gros meuble",
           "Aux Orchidées", 
           "Réservé Fratrie", 
           "Non sélectionné",
@@ -662,20 +685,21 @@
 
           row.getCell(2).value = item.name;
           row.getCell(3).value = item.category;
-          row.getCell(4).value = item.availableLater ? "Oui" : "Non";
-          row.getCell(5).value = item.reservedFratrie ? "Oui" : "Non";
-          row.getCell(6).value = isUnselected ? "Oui" : "Non";
-          row.getCell(7).value = item.interests.length;
-          row.getCell(8).value = ifNobodyList.join(', ');
+          row.getCell(4).value = isItemBulky(item) ? "Oui" : "Non";
+          row.getCell(5).value = item.availableLater ? "Oui" : "Non";
+          row.getCell(6).value = item.reservedFratrie ? "Oui" : "Non";
+          row.getCell(7).value = isUnselected ? "Oui" : "Non";
+          row.getCell(8).value = item.interests.length;
+          row.getCell(9).value = ifNobodyList.join(', ');
 
           family.forEach((member, mIdx) => {
-            row.getCell(9 + mIdx).value = item.interests.includes(member) ? "Oui" : "";
-            row.getCell(9 + mIdx).alignment = { vertical: 'middle', horizontal: 'center' };
+            row.getCell(10 + mIdx).value = item.interests.includes(member) ? "Oui" : "";
+            row.getCell(10 + mIdx).alignment = { vertical: 'middle', horizontal: 'center' };
           });
 
           const commentsTxt = (item.comments || []).map(c => `[${c.author}] ${c.text}`).join(' | ');
-          row.getCell(9 + family.length).value = commentsTxt;
-          row.getCell(9 + family.length).alignment = { vertical: 'middle', wrapText: true };
+          row.getCell(10 + family.length).value = commentsTxt;
+          row.getCell(10 + family.length).alignment = { vertical: 'middle', wrapText: true };
 
           row.getCell(2).alignment = { vertical: 'middle' };
           row.getCell(3).alignment = { vertical: 'middle' };
@@ -683,7 +707,8 @@
           row.getCell(5).alignment = { vertical: 'middle', horizontal: 'center' };
           row.getCell(6).alignment = { vertical: 'middle', horizontal: 'center' };
           row.getCell(7).alignment = { vertical: 'middle', horizontal: 'center' };
-          row.getCell(8).alignment = { vertical: 'middle', wrapText: true };
+          row.getCell(8).alignment = { vertical: 'middle', horizontal: 'center' };
+          row.getCell(9).alignment = { vertical: 'middle', wrapText: true };
 
           const imgData = await fetchImageBuffer(item.variants);
           if (imgData) {
@@ -783,6 +808,8 @@
         let matchCategory = false;
         if (activeFilterCategory === 'Tous' || activeFilterCategory === 'DELETED') {
           matchCategory = true;
+        } else if (activeFilterCategory === 'BULKY') {
+          matchCategory = isItemBulky(item);
         } else if (activeFilterCategory === 'DISPO_LATER') {
           matchCategory = item.availableLater;
         } else if (activeFilterCategory === 'RESERVED_FRATRIE') {
@@ -799,6 +826,7 @@
         return matchCategory && matchMember;
       });
 
+      const bulkyCount = visibleBaseItems.filter(i => isItemBulky(i)).length;
       const dispoLaterCount = visibleBaseItems.filter(i => i.availableLater).length;
       const reservedFratrieCount = visibleBaseItems.filter(i => i.reservedFratrie).length;
       const ifNobodyCount = visibleBaseItems.filter(i => i.ifNobodyInterests && i.ifNobodyInterests.length > 0).length;
@@ -907,6 +935,11 @@
               `;
             }).join('')}
 
+            <button onclick="setCategoryFilter('BULKY')" class="px-2.5 py-1 rounded-full text-[11px] transition flex items-center gap-1 shrink-0 ${activeFilterCategory === 'BULKY' ? 'bg-orange-400 text-slate-950 font-bold shadow' : 'bg-orange-500/15 text-orange-300 border border-orange-500/30 hover:bg-orange-500/25'}">
+              <span>📦 Gros meubles</span>
+              <span class="px-1.5 py-0.2 text-[10px] rounded-full ${activeFilterCategory === 'BULKY' ? 'bg-slate-950/30 text-slate-950' : 'bg-orange-500/20 text-orange-300'}">${bulkyCount}</span>
+            </button>
+
             <button onclick="setCategoryFilter('IF_NOBODY')" class="px-2.5 py-1 rounded-full text-[11px] transition flex items-center gap-1 shrink-0 ${activeFilterCategory === 'IF_NOBODY' ? 'bg-emerald-500 text-slate-950 font-bold shadow' : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25'}">
               <span>🟢 Moi, <span class="text-[9.5px] font-normal">si personne n'en veut</span></span>
               <span class="px-1.5 py-0.2 text-[10px] rounded-full ${activeFilterCategory === 'IF_NOBODY' ? 'bg-slate-950/30 text-slate-950' : 'bg-emerald-500/20 text-emerald-300'}">${ifNobodyCount}</span>
@@ -943,6 +976,7 @@
               const commentCount = hasComments ? item.comments.length : 0;
               const ifNobodyList = item.ifNobodyInterests || [];
               const hasIfNobody = ifNobodyList.length > 0;
+              const itemBulky = isItemBulky(item);
               const catStyle = CATEGORY_STYLES[item.category] || CATEGORY_STYLES["Divers"];
 
               return `
@@ -1064,6 +1098,19 @@
                             >
                               <i class="fa-solid fa-clock"></i>
                               <span>Aux Orchidées</span>
+                            </button>
+
+                            <button 
+                              onclick="toggleBulky('${item.id}')" 
+                              class="text-[9px] font-bold px-1.5 py-0.5 rounded transition flex items-center gap-1 border ${
+                                itemBulky 
+                                  ? 'bg-orange-500 hover:bg-orange-400 text-slate-950 border-orange-300 shadow' 
+                                  : 'bg-slate-700/60 hover:bg-orange-500 hover:text-slate-950 text-slate-300 border-slate-600/50'
+                              }"
+                              title="Classer comme Gros meuble dans le filtre"
+                            >
+                              <i class="fa-solid fa-truck-ramp-box"></i>
+                              <span>Gros meuble</span>
                             </button>
                           ` : ''}
                         ` : `
